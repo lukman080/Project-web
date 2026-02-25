@@ -1,0 +1,40 @@
+// 1. บอก Prisma ว่าใช้ Generator ตัวไหน (สำหรับสร้าง Client)
+generator client {
+  provider = "prisma-client-js"
+}
+
+// 2. ตั้งค่าการเชื่อมต่อ Database (อ้างอิงจาก DATABASE_URL ในไฟล์ .env)
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 3. Model ต่างๆ ที่เราคุยกันไว้ (อย่าลืมแก้ความสัมพันธ์ให้ครบตามด้านล่าง)
+model User {
+  id        String     @id @default(cuid())
+  email     String     @unique
+  password  String
+  role      Role       @default(USER)
+  homeworks Homework[]
+}
+
+model Homework {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  subject     String?
+  type        String?
+  priority    String   @default("low")
+  status      String   @default("pending")
+  fileUrl     String?
+  fileName    String?  
+  dueDate     DateTime?
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+enum Role {
+  USER
+  ADMIN
+}
