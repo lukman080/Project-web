@@ -1,16 +1,26 @@
-import { withAuth } from "next-auth/middleware"
+// middleware.ts
+import { withAuth } from "next-auth/middleware";
+import { NextResponse } from "next/server";
 
-export default withAuth({
-  callbacks: { 
-    // ถ้าไม่มี token (ไม่ได้ Login) ระบบจะไล่ไปหน้า Login อัตโนมัติ
-    authorized: ({ token }) => !!token 
+export default withAuth(
+  function middleware(req) {
+    const token = req.nextauth.token;
+    const isAdminPage = req.nextUrl.pathname.startsWith("/admin");
+
+    // ตรวจสอบสิทธิ์: ถ้าพยายามเข้าหน้า Admin แต่ Role ใน Token ไม่ใช่ ADMIN
+    // ระบบจะทำการ Redirect กลับไปหน้าแรก (/) ทันที
+    if (isAdminPage && token?.role !== "ADMIN") {
+      return NextResponse.redirect(new URL("/", req.url));
+    }
+  },
+  {
+    callbacks: {
+      // ตรวจสอบว่าต้องผ่านการ Login (มี Token) ก่อนเท่านั้น
+      authorized: ({ token }) => !!token,
+    },
   }
-})
+);
 
 export const config = { 
-  matcher: [
-    "/",               // บังคับ Login สำหรับหน้าแรก (หน้า Homework ใหม่)
-    "/admin/:path*",   // คุ้มครองหน้า Admin
-    "/actions/:path*"  // คุ้มครองเส้นทาง Actions
-  ] 
-}
+  matcher: ["/admin/:path*", "/dashboard/:path*"] 
+};

@@ -1,32 +1,32 @@
 "use server"
+
 import { prisma } from "@/lib/prisma"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import { supabase } from "@/lib/supabase"
 
-interface AuthUser {
-  id: string;
-  role: string;
-}
-
-// ดึงข้อมูลการบ้านทั้งหมด
+// 1. ดึงข้อมูลการบ้าน
 export async function getHomeworks() {
   try {
     const session = await getServerSession(authOptions)
+    // เช็คทั้ง session และ id ภายใน user
     if (!session?.user) return []
+    
+    // ดึง ID ออกมา (รองรับทั้งโครงสร้าง .id หรือ .sub)
+    const userId = (session.user as any).id;
+    const role = (session.user as any).role;
 
-    const user = session.user as AuthUser;
-
-    if (user.role === "ADMIN") {
+    if (role === "ADMIN") {
       return await prisma.homework.findMany({
         include: { user: true },
         orderBy: { createdAt: 'desc' }
       })
     }
 
+    // ดึงเฉพาะงานของ User นั้นๆ
     return await prisma.homework.findMany({
-      where: { userId: user.id },
+      where: { userId: userId }, 
       orderBy: { createdAt: 'desc' }
     })
   } catch (error) {
@@ -35,13 +35,13 @@ export async function getHomeworks() {
   }
 }
 
-// สร้างการบ้านใหม่
+// 2. สร้างการบ้านใหม่
 export async function createHomework(formData: FormData) {
   try {
     const session = await getServerSession(authOptions)
-    if (!session?.user) throw new Error("Unauthorized");
+    if (!session?.user) return { error: "Unauthorized" };
 
-    const user = session.user as any;
+    const userId = (session.user as any).id;
     
     const title = formData.get("title") as string;
     const subject = formData.get("subject") as string;
@@ -54,29 +54,25 @@ export async function createHomework(formData: FormData) {
     if (!title || title.trim() === "") return { error: "กรุณากรอกชื่อหัวข้อ" };
 
     let fileUrl = null;
-    let fileNameSaved = null; // ✅ เพิ่มตัวแปรเก็บชื่อไฟล์
+    let fileNameSaved = null;
 
     if (file && file.size > 0) {
-      fileNameSaved = file.name; // ✅ เก็บชื่อไฟล์ต้นฉบับไว้
+      fileNameSaved = file.name;
       const fileExt = file.name.split('.').pop();
       const uniqueFileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
       
-      const { data, error: uploadError } = await supabase.storage
+      const { error: uploadError } = await supabase.storage
         .from('homework-files') 
         .upload(uniqueFileName, file);
 
-      if (uploadError) {
-        console.error("Upload Error:", uploadError);
-      } else {
+      if (!uploadError) {
         const { data: { publicUrl } } = supabase.storage
           .from('homework-files')
           .getPublicUrl(uniqueFileName);
-        
         fileUrl = publicUrl;
       }
     }
 
-    // บันทึกลง Prisma
     const newHomework = await prisma.homework.create({
       data: { 
         title: title.trim(),
@@ -85,9 +81,9 @@ export async function createHomework(formData: FormData) {
         description: description?.trim() || null,
         priority: priority || "low",
         status: "pending",
-        userId: user.id, 
+        userId: userId, 
         fileUrl: fileUrl,
-        fileName: fileNameSaved, // ✅ บันทึกชื่อไฟล์ต้นฉบับลง DB
+        fileName: fileNameSaved,
         dueDate: dueDate ? new Date(dueDate) : null,
       }
     })
@@ -101,7 +97,7 @@ export async function createHomework(formData: FormData) {
   }
 }
 
-// ลบการบ้าน
+// 3. ลบการบ้าน
 export async function deleteHomework(id: string) {
   try {
     await prisma.homework.delete({ where: { id } })
@@ -113,36 +109,19 @@ export async function deleteHomework(id: string) {
   }
 }
 
-// อัปเดตสถานะงาน
-export async function updateHomeworkStatus(id: string, currentStatus: string) {
-  try {
-    await prisma.homework.update({
-      where: { id },
-      data: { 
-        status: currentStatus === "pending" ? "completed" : "pending"
-      }
-    })
-    revalidatePath("/")
-    revalidatePath("/homework")
-    return { success: true }
-  } catch (error) {
-    return { error: "อัปเดตไม่สำเร็จ" }
-  }
-}
-
-// ในไฟล์ actions/homeworkActions.ts
-
+// 4. แก้ไขข้อมูล (Edit)
 export async function editHomework(id: string, data: any) {
   try {
     if (!data.title || data.title.trim() === "") {
       return { error: "กรุณากรอกชื่อหัวข้อ" };
     }
 
-    // เพิ่มจุดนี้: แปลงค่าไทยเป็นอังกฤษก่อนบันทึก เพื่อให้หน้าแรก (Calendar) ที่เช็คค่า 'high'/'medium' ทำงานได้
-    let priorityVal = data.priority;
-    if (priorityVal === "สำคัญมาก") priorityVal = "high";
-    if (priorityVal === "สำคัญ") priorityVal = "medium";
-    if (priorityVal === "ปกติ") priorityVal = "low";
+    // Map ค่า Priority ให้ตรงกับ Database เสมอ
+    const priorityMap: any = { "สำคัญมาก": "high", "สำคัญ": "medium", "ปกติ": "low" };
+    const finalPriority = priorityMap[data.priority] || data.priority || "low";
+
+    // จัดการเรื่องวันที่ให้รองรับทั้งชื่อ deadline และ dueDate
+    const rawDate = data.deadline || data.dueDate;
 
     await prisma.homework.update({
       where: { id },
@@ -150,18 +129,31 @@ export async function editHomework(id: string, data: any) {
         title: data.title.trim(),
         description: data.description?.trim() || null,
         subject: data.subject?.trim() || null,
-        priority: priorityVal, // บันทึกค่าที่แปลงแล้ว
-        dueDate: data.dueDate ? new Date(data.dueDate) : null,
+        priority: finalPriority,
+        dueDate: rawDate ? new Date(rawDate) : null,
       }
     });
 
-    // จุดเชื่อมต่อสำคัญ: สั่งให้ Next.js อัปเดต Cache หน้าแรก
     revalidatePath("/"); 
     revalidatePath("/homework");
-    
     return { success: true };
   } catch (error) {
     console.error("Edit Error:", error);
     return { error: "ไม่สามารถแก้ไขข้อมูลได้" };
+  }
+}
+
+// 5. อัปเดตสถานะ (ติ๊กส่งงาน)
+export async function updateHomeworkStatus(id: string, currentStatus: string) {
+  try {
+    await prisma.homework.update({
+      where: { id },
+      data: { status: currentStatus === "pending" ? "completed" : "pending" }
+    })
+    revalidatePath("/")
+    revalidatePath("/homework")
+    return { success: true }
+  } catch (error) {
+    return { error: "อัปเดตไม่สำเร็จ" }
   }
 }

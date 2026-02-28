@@ -35,17 +35,39 @@ export default function HomeworkPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [searchIndex, setSearchIndex] = useState(0);
   const [currentDate, setCurrentDate] = useState(new Date());
+  const [dashboardView, setDashboardView] = useState<{ title: string, tasks: any[] } | null>(null);
 
   const refreshList = async () => {
     const data = await getHomeworks();
     setHomeworks(data);
   };
 
+  // --- Check Auth Status ---
   useEffect(() => {
-    if (status === "authenticated") refreshList();
-  }, [status]);
+    if (status === "unauthenticated") {
+      router.push("/login");
+    }
+    if (status === "authenticated") {
+      refreshList();
+    }
+  }, [status, router]);
+
+  const stats = useMemo(() => {
+    const pending = homeworks.filter(hw => hw.status !== 'completed');
+    const overdue = pending.filter(hw => {
+      const days = getDaysLeft(hw.dueDate);
+      return days !== null && days < 0;
+    });
+    return {
+      pending,
+      overdue,
+      pendingCount: pending.length,
+      overdueCount: overdue.length
+    };
+  }, [homeworks]);
 
   useEffect(() => {
+    if (status !== "authenticated") return;
     const timer = setTimeout(() => {
       toast((t) => (
         <div className="flex flex-col gap-2 p-1 text-left">
@@ -90,7 +112,7 @@ export default function HomeworkPage() {
       });
     }, 1500);
     return () => clearTimeout(timer);
-  }, []);
+  }, [status]);
 
   const filteredHomeworks = useMemo(() => {
     return homeworks.filter((hw) =>
@@ -148,7 +170,7 @@ export default function HomeworkPage() {
     return days;
   }, [currentDate]);
 
-  const getDaysLeft = (dueDate: string) => {
+  function getDaysLeft(dueDate: string) {
     if (!dueDate) return null;
     const now = new Date();
     now.setHours(0, 0, 0, 0);
@@ -180,7 +202,7 @@ export default function HomeworkPage() {
     }
 
     if (file && file.size > 0) {
-      formData.set("fileName", file.name); 
+      formData.set("fileName", file.name);
     }
 
     const promise = createHomework(formData);
@@ -194,7 +216,7 @@ export default function HomeworkPage() {
       await promise;
       formRef.current?.reset();
       setIsAddModalOpen(false);
-      setSelectedDate(""); // เคลียร์วันที่หลังบันทึก
+      setSelectedDate("");
       await refreshList();
     } finally {
       setIsSubmitting(false);
@@ -207,15 +229,17 @@ export default function HomeworkPage() {
     refreshList();
   };
 
-  if (status === "loading") return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50">
-      <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-    </div>
-  );
+  // --- Render Control ---
+  if (status === "loading") {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
 
   if (status === "unauthenticated") {
-    router.push("/login");
-    return null;
+    return null; // ป้องกัน UI แลบก่อน Redirect
   }
 
   const user = session?.user as any;
@@ -229,11 +253,11 @@ export default function HomeworkPage() {
             <h1 className="text-4xl font-black tracking-tight mb-2">
               My <span className="text-blue-600">Tasks</span>
             </h1>
-            <p className="text-slate-500 font-medium">สวัสดีคุณ <span className="text-slate-800 font-bold">{user?.name}</span> 👋</p>
+            <p className="text-slate-500 font-medium">ยินดีต้อนรับ <span className="text-slate-800 font-bold">{user?.name}</span> 👋</p>
           </div>
           <button
             onClick={() => {
-              setSelectedDate(""); // กดปุ่มเพิ่มปกติ ไม่ต้องระบุวันที่
+              setSelectedDate("");
               setIsAddModalOpen(true);
             }}
             className="bg-blue-600 hover:bg-blue-700 text-white px-7 py-3.5 rounded-2xl font-bold shadow-lg shadow-blue-200 transition-all active:scale-95 flex items-center gap-2"
@@ -253,6 +277,50 @@ export default function HomeworkPage() {
             className="w-full bg-white border border-slate-100 py-5 pl-14 pr-6 rounded-[24px] shadow-sm outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all font-bold text-slate-700 placeholder:text-slate-300"
           />
         </div>
+
+        {homeworks.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+            <button 
+              onClick={() => setDashboardView({ title: "งานที่ยังไม่ได้ส่ง", tasks: stats.pending })}
+              className="bg-white p-6 rounded-[35px] border border-slate-100 shadow-sm flex items-center gap-5 transition-all hover:shadow-md hover:border-blue-200 active:scale-[0.98] group text-left"
+            >
+              <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-[22px] flex items-center justify-center text-2xl group-hover:bg-blue-600 group-hover:text-white transition-colors">📋</div>
+              <div className="flex-1">
+                <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest mb-0.5">งานที่ยังไม่ได้ส่ง</p>
+                <h3 className="text-3xl font-black text-slate-800">
+                  {stats.pendingCount} <span className="text-sm font-bold text-slate-400">รายการ</span>
+                </h3>
+              </div>
+              <div className="text-slate-200 group-hover:text-blue-500 transition-colors">→</div>
+            </button>
+
+            {stats.overdueCount > 0 ? (
+              <button 
+                onClick={() => setDashboardView({ title: "งานที่เลยกำหนดส่งแล้ว", tasks: stats.overdue })}
+                className="bg-rose-50 p-6 rounded-[35px] border border-rose-100 shadow-sm flex items-center gap-5 hover:shadow-md active:scale-[0.98] group text-left"
+              >
+                <div className="w-14 h-14 bg-rose-500 text-white rounded-[22px] flex items-center justify-center text-2xl animate-pulse">⚠️</div>
+                <div className="flex-1">
+                  <p className="text-rose-400 text-[10px] font-black uppercase tracking-widest mb-0.5">เลยกำหนดส่งแล้ว!</p>
+                  <h3 className="text-3xl font-black text-rose-600">
+                    {stats.overdueCount} <span className="text-sm font-bold text-rose-400">รายการ</span>
+                  </h3>
+                </div>
+                <div className="text-rose-200 group-hover:text-rose-500 transition-colors">→</div>
+              </button>
+            ) : (
+              stats.pendingCount === 0 && (
+                <div className="bg-emerald-50 p-6 rounded-[35px] border border-emerald-100 shadow-sm flex items-center gap-5">
+                  <div className="w-14 h-14 bg-emerald-500 text-white rounded-[22px] flex items-center justify-center text-2xl">✨</div>
+                  <div className="text-left">
+                    <p className="text-emerald-600 text-[10px] font-black uppercase tracking-widest mb-0.5">ยอดเยี่ยมมาก!</p>
+                    <h3 className="text-xl font-black text-emerald-700">จัดการงานครบหมดแล้ว</h3>
+                  </div>
+                </div>
+              )
+            )}
+          </div>
+        )}
 
         <div className="space-y-6 animate-in fade-in duration-700">
           <div className="flex justify-between items-center px-2">
@@ -290,16 +358,15 @@ export default function HomeworkPage() {
                   <div
                     key={dateStr}
                     onClick={() => {
-                      setSelectedDate(dateStr); // ส่งวันที่เข้า Modal
+                      setSelectedDate(dateStr);
                       setIsAddModalOpen(true);
                     }}
-                    className={`h-32 md:h-40 rounded-[28px] p-3 transition-all border-2 flex flex-col cursor-pointer relative group ${
-                      isToday
-                        ? 'bg-blue-600 border-blue-600 shadow-lg shadow-blue-200 ring-4 ring-blue-50'
-                        : hasTasks
-                          ? 'bg-white border-slate-50 shadow-sm hover:border-blue-200'
-                          : 'bg-slate-50/50 border-transparent hover:bg-white hover:border-slate-100'
-                    }`}
+                    className={`h-32 md:h-40 rounded-[28px] p-3 transition-all border-2 flex flex-col cursor-pointer relative group ${isToday
+                      ? 'bg-blue-600 border-blue-600 shadow-lg shadow-blue-200 ring-4 ring-blue-50'
+                      : hasTasks
+                        ? 'bg-white border-slate-50 shadow-sm hover:border-blue-200'
+                        : 'bg-slate-50/50 border-transparent hover:bg-white hover:border-slate-100'
+                      }`}
                   >
                     <span className={`text-sm font-black mb-2 ${isToday ? 'text-white' : hasTasks ? 'text-slate-800' : 'text-slate-300'}`}>
                       {date.getDate()}
@@ -312,22 +379,19 @@ export default function HomeworkPage() {
                           <div
                             key={t.id}
                             onClick={(e) => {
-                              e.stopPropagation(); // หยุดการเปิด Modal เพิ่มงาน
+                              e.stopPropagation();
                               setSelectedTask(t);
                             }}
-                            className={`text-[9.5px] font-bold p-2 rounded-xl truncate cursor-pointer transition-all active:scale-95 shadow-sm flex flex-col gap-0.5 text-left ${
-                              isToday
-                                ? 'bg-white/20 text-white backdrop-blur-md border border-white/20'
-                                : t.status === 'completed'
-                                  ? 'bg-slate-100 text-slate-400 line-through opacity-70'
-                                  : getPriorityStyles(t.priority)
-                            }`}
+                            className={`text-[9.5px] font-bold p-2 rounded-xl truncate cursor-pointer transition-all active:scale-95 shadow-sm flex flex-col gap-0.5 text-left ${isToday
+                              ? 'bg-white/20 text-white backdrop-blur-md border border-white/20'
+                              : t.status === 'completed'
+                                ? 'bg-slate-100 text-slate-400 line-through opacity-70'
+                                : getPriorityStyles(t.priority)
+                              }`}
                           >
                             <span className="truncate">{t.status === 'completed' ? '✓' : '•'} {t.title}</span>
                             {t.status !== 'completed' && daysLeft !== null && (
-                              <span className={`text-[7.5px] px-1 py-0.5 rounded-md w-fit font-black ${
-                                isToday ? 'bg-white/30' : (t.priority === 'high' ? 'bg-rose-500 text-white' : t.priority === 'medium' ? 'bg-amber-500 text-white' : 'bg-blue-200 text-blue-700')
-                              }`}>
+                              <span className={`text-[7.5px] px-1 py-0.5 rounded-md w-fit font-black ${isToday ? 'bg-white/30' : (t.priority === 'high' ? 'bg-rose-500 text-white' : t.priority === 'medium' ? 'bg-amber-500 text-white' : 'bg-blue-200 text-blue-700')}`}>
                                 {daysLeft < 0 ? 'เลยกำหนด' : daysLeft === 0 ? 'ส่งวันนี้!' : `อีก ${daysLeft} วัน`}
                               </span>
                             )}
@@ -342,10 +406,37 @@ export default function HomeworkPage() {
           </div>
         </div>
 
-        {/* MODAL เพิ่มงานใหม่ */}
+        {dashboardView && (
+          <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in">
+            <div className="bg-white w-full max-w-lg rounded-[35px] shadow-2xl overflow-hidden relative animate-in zoom-in-95">
+              <div className="p-8 border-b border-slate-50 flex justify-between items-center">
+                <h2 className="text-xl font-black text-slate-800">{dashboardView.title}</h2>
+                <button onClick={() => setDashboardView(null)} className="text-slate-400 hover:text-slate-600 text-xl font-bold">✕</button>
+              </div>
+              <div className="max-h-[60vh] overflow-y-auto p-4 space-y-3">
+                {dashboardView.tasks.map((t) => (
+                  <div 
+                    key={t.id} 
+                    onClick={() => { setSelectedTask(t); setDashboardView(null); }}
+                    className="flex items-center justify-between p-5 bg-slate-50 rounded-[24px] hover:bg-blue-50 transition-all cursor-pointer group"
+                  >
+                    <div className="text-left">
+                      <p className="text-[10px] font-black text-blue-500 uppercase tracking-tighter mb-0.5">{t.subject || 'ทั่วไป'}</p>
+                      <h4 className="font-bold text-slate-800 group-hover:text-blue-600 transition-colors">{t.title}</h4>
+                      <p className="text-[11px] text-slate-400 font-bold">กำหนดส่ง: {new Date(t.dueDate).toLocaleDateString('th-TH')}</p>
+                    </div>
+                    <div className={`px-3 py-1.5 rounded-xl text-[10px] font-black ${getPriorityStyles(t.priority)}`}>
+                      {t.priority === 'high' ? 'ด่วน' : t.priority === 'medium' ? 'สำคัญ' : 'ปกติ'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {isAddModalOpen && (
           <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-            {/* ใส่ key เพื่อให้ฟอร์มรีเซ็ตค่าตามวันที่เลือก */}
             <div key={selectedDate} className="bg-white w-full max-w-2xl rounded-[35px] shadow-2xl p-10 relative animate-in zoom-in-95 duration-300">
               <button onClick={() => setIsAddModalOpen(false)} className="absolute top-8 right-8 text-slate-300 hover:text-slate-600 text-2xl">✕</button>
               <div className="flex items-center gap-3 mb-8">
@@ -379,7 +470,6 @@ export default function HomeworkPage() {
                       <option value="รายงาน">รายงาน</option>
                       <option value="สอบ/ควิซ">สอบ/ควิซ</option>
                       <option value="โปรเจค">โปรเจค</option>
-                     
                     </select>
                   </div>
                 </div>
@@ -390,13 +480,7 @@ export default function HomeworkPage() {
                 <div className="grid grid-cols-2 gap-6">
                   <div>
                     <label className="text-[11px] font-black text-slate-400 uppercase mb-2 block ml-1">กำหนดส่ง</label>
-                    <input 
-                      name="dueDate" 
-                      type="date" 
-                      defaultValue={selectedDate} 
-                      className="w-full bg-slate-50 p-4 rounded-2xl border border-slate-100 font-bold outline-none focus:border-blue-500 text-slate-800" 
-                      required 
-                    />
+                    <input name="dueDate" type="date" defaultValue={selectedDate} className="w-full bg-slate-50 p-4 rounded-2xl border border-slate-100 font-bold outline-none focus:border-blue-500 text-slate-800" required />
                   </div>
                 </div>
                 <button type="submit" disabled={isSubmitting} className="w-full bg-[#0F172A] text-white py-5 rounded-2xl font-black text-lg hover:bg-blue-600 transition-all shadow-xl active:scale-[0.98]">
@@ -407,15 +491,13 @@ export default function HomeworkPage() {
           </div>
         )}
 
-        {/* MODAL รายละเอียดงาน */}
         {selectedTask && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in">
+          <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in">
             <div className="bg-white w-full max-w-xl rounded-[40px] shadow-2xl overflow-hidden relative animate-in zoom-in-95">
-              <div className={`h-28 flex items-end p-8 ${
-                selectedTask.status === 'completed' 
-                  ? 'bg-emerald-500' 
-                  : selectedTask.priority === 'high' ? 'bg-rose-500' : selectedTask.priority === 'medium' ? 'bg-amber-500' : 'bg-blue-600'
-              }`}>
+              <div className={`h-28 flex items-end p-8 ${selectedTask.status === 'completed'
+                ? 'bg-emerald-500'
+                : selectedTask.priority === 'high' ? 'bg-rose-500' : selectedTask.priority === 'medium' ? 'bg-amber-500' : 'bg-blue-600'
+                }`}>
                 <button onClick={() => setSelectedTask(null)} className="absolute top-6 right-6 w-10 h-10 bg-white/20 text-white rounded-full flex items-center justify-center hover:bg-white/40 transition-all">✕</button>
                 <div className="flex gap-2">
                   <span className="bg-white text-slate-800 px-3 py-1.5 rounded-xl text-[11px] font-black shadow-sm">📚 {selectedTask.subject || 'ทั่วไป'}</span>
@@ -435,7 +517,6 @@ export default function HomeworkPage() {
                     <p className="text-slate-600 text-sm font-medium whitespace-pre-wrap">{selectedTask.description}</p>
                   </div>
                 )}
-
                 <div className="grid grid-cols-2 gap-4 mb-8">
                   <div className="bg-slate-50 p-5 rounded-3xl border border-slate-100 shadow-sm">
                     <p className="text-[10px] font-black text-slate-400 uppercase mb-1">กำหนดส่ง</p>
@@ -452,15 +533,13 @@ export default function HomeworkPage() {
                 </div>
 
                 <div className="flex flex-col gap-3">
-                  <button 
-                    onClick={() => { handleToggleStatus(selectedTask.id, selectedTask.status); setSelectedTask(null); }} 
-                    className={`w-full py-5 rounded-2xl font-black text-sm transition-all shadow-xl active:scale-95 ${
-                      selectedTask.status === 'completed' ? 'bg-slate-100 text-slate-400' : 'bg-emerald-500 text-white hover:bg-emerald-600'
-                    }`}
+                  <button
+                    onClick={() => { handleToggleStatus(selectedTask.id, selectedTask.status); setSelectedTask(null); }}
+                    className={`w-full py-5 rounded-2xl font-black text-sm transition-all shadow-xl active:scale-95 ${selectedTask.status === 'completed' ? 'bg-slate-100 text-slate-400' : 'bg-emerald-500 text-white hover:bg-emerald-600'}`}
                   >
                     {selectedTask.status === 'completed' ? 'ย้อนสถานะงาน' : 'ยืนยันการส่งงาน ✨'}
                   </button>
-                  
+
                   {searchTerm.trim() !== "" && (
                     <button onClick={handleNextTask} className="w-full py-4 rounded-2xl font-bold text-sm bg-blue-50 text-blue-600 hover:bg-blue-100 transition-all border border-blue-100">
                       ดูงานถัดไป →

@@ -5,17 +5,23 @@ generator client {
 
 // 2. ตั้งค่าการเชื่อมต่อ Database (อ้างอิงจาก DATABASE_URL ในไฟล์ .env)
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // 3. Model ต่างๆ ที่เราคุยกันไว้ (อย่าลืมแก้ความสัมพันธ์ให้ครบตามด้านล่าง)
 model User {
-  id        String     @id @default(cuid())
-  email     String     @unique
-  password  String
-  role      Role       @default(USER)
-  homeworks Homework[]
+  id         String     @id @default(cuid())
+  email      String     @unique
+  name       String?
+  password   String
+  role       Role       @default(USER)
+  lastLogin  DateTime?  @default(now())
+  homeworks  Homework[]
+  createdAt  DateTime   @default(now())
+  // แก้บรรทัดนี้: เพิ่ม @default(now()) เข้าไปข้างหน้า @updatedAt
+  updatedAt  DateTime   @default(now()) @updatedAt 
 }
 
 model Homework {
@@ -33,6 +39,7 @@ model Homework {
   user        User     @relation(fields: [userId], references: [id])
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
 }
 enum Role {
   USER
